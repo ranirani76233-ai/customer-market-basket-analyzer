@@ -1,23 +1,20 @@
-
 import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.express as px
-import re
-from pathlib import Path
+from sklearn.ensemble import RandomForestRegressor
 
 # ==================================================
-# PAGE CONFIGURATION
+# PAGE CONFIG
 # ==================================================
 
 st.set_page_config(
-    page_title="BasketIQ | Retail Analytics",
+    page_title="Dashboard",
     page_icon="📊",
     layout="wide"
 )
 
 st.title("📊 Retail Analytics Dashboard")
-st.caption("Customer Market Basket Analyzer | BasketIQ")
 
 # ==================================================
 # LOAD DATA
@@ -25,182 +22,115 @@ st.caption("Customer Market Basket Analyzer | BasketIQ")
 
 @st.cache_data
 def load_data():
-
-    project_dir = Path(__file__).resolve().parent.parent
-
-    possible_files = [
-        project_dir / "data" / "Assignment-1_Data.csv",
-        project_dir / "data" / "Assignment-1_Data.csv.csv"
-    ]
-
-    data_path = next(
-        (file for file in possible_files if file.exists()),
-        None
-    )
-
-    if data_path is None:
-        raise FileNotFoundError(
-            "Dataset not found. Please check the data folder "
-            "and the filename Assignment-1_Data.csv."
+    try:
+        df = pd.read_csv(
+            "data/Assignment-1_Data.csv.csv",
+            sep=";"
         )
-
-    # Automatically detect CSV delimiter
-    df = pd.read_csv(
-        data_path,
-        sep=None,
-        engine="python",
-        low_memory=False
-    )
-
-    if df.empty:
-        raise ValueError("The dataset is empty.")
+    except:
+        df = pd.read_csv(
+            "data/Assignment-1_Data.csv.csv"
+        )
 
     return df
 
-
-try:
-    df = load_data()
-
-except Exception as e:
-    st.error(f"Unable to load dataset: {e}")
-    st.stop()
-
+df = load_data()
 
 # ==================================================
 # CLEAN COLUMN NAMES
 # ==================================================
 
-df.columns = df.columns.astype(str).str.strip()
-
-
-def normalize_column(name):
-    return re.sub(r"[^a-z0-9]", "", name.lower())
-
-
-column_map = {
-    normalize_column(col): col
-    for col in df.columns
-}
-
-
-def find_column(possible_names):
-
-    for name in possible_names:
-        key = normalize_column(name)
-
-        if key in column_map:
-            return column_map[key]
-
-    return None
-
+df.columns = df.columns.str.strip()
 
 # ==================================================
 # AUTO DETECT COLUMNS
 # ==================================================
 
-qty_col = find_column([
-    "Quantity",
-    "Qty"
-])
+qty_col = None
+price_col = None
+date_col = None
+customer_col = None
+product_col = None
+bill_col = None
+country_col = None
 
-price_col = find_column([
-    "UnitPrice",
-    "Price",
-    "SellingPrice",
-    "Unit Price"
-])
+for col in df.columns:
 
-date_col = find_column([
-    "InvoiceDate",
-    "Date",
-    "TransactionDate"
-])
+    c = col.lower()
 
-customer_col = find_column([
-    "CustomerID",
-    "Customer_ID",
-    "Customer"
-])
+    if c in ["qty", "quantity"]:
+        qty_col = col
 
-product_col = find_column([
-    "Description",
-    "ItemName",
-    "Item_Name",
-    "Product"
-])
+    elif c in ["price", "unitprice", "sellingprice"]:
+        price_col = col
 
-bill_col = find_column([
-    "InvoiceNo",
-    "BillNo",
-    "Invoice",
-    "TransactionID"
-])
+    elif c == "date":
+        date_col = col
 
-country_col = find_column([
-    "Country"
-])
+    elif c in ["customerid", "customer_id"]:
+        customer_col = col
 
+    elif c in ["itemname", "item_name", "product", "description"]:
+        product_col = col
+
+    elif c in ["billno", "invoice", "invoiceno"]:
+        bill_col = col
+
+    elif c == "country":
+        country_col = col
 
 # ==================================================
-# VALIDATE REQUIRED COLUMNS
+# DATE
 # ==================================================
-
-if not qty_col or not price_col:
-
-    st.error(
-        "Required columns are missing. "
-        "Quantity and Price columns are needed to calculate revenue."
-    )
-
-    st.write("Available columns:", list(df.columns))
-    st.stop()
-
-
-# ==================================================
-# DATA CLEANING
-# ==================================================
-
-df[qty_col] = pd.to_numeric(
-    df[qty_col],
-    errors="coerce"
-)
-
-df[price_col] = pd.to_numeric(
-    df[price_col],
-    errors="coerce"
-)
 
 if date_col:
-
     df[date_col] = pd.to_datetime(
         df[date_col],
-        errors="coerce",
-        dayfirst=True
+        errors="coerce"
     )
 
-# Remove rows where quantity or price is unavailable
-df = df.dropna(
-    subset=[qty_col, price_col]
-).copy()
-
 # ==================================================
-# REVENUE CALCULATION
+# REVENUE
 # ==================================================
 
-df["Revenue"] = (
-    df[qty_col] * df[price_col]
-)
+if qty_col and price_col:
 
-if df.empty:
-    st.error("No valid transaction records were found.")
+    df[qty_col] = pd.to_numeric(
+        df[qty_col],
+        errors="coerce"
+    )
+
+    df[price_col] = pd.to_numeric(
+        df[price_col],
+        errors="coerce"
+    )
+
+    df["Revenue"] = (
+        df[qty_col].fillna(0)
+        *
+        df[price_col].fillna(0)
+    )
+
+else:
+
+    st.error(
+        f"""
+        Revenue cannot be created.
+
+        Quantity Column Found: {qty_col}
+        Price Column Found: {price_col}
+
+        Dataset Columns:
+        {list(df.columns)}
+        """
+    )
     st.stop()
 
-
 # ==================================================
-# BUSINESS OVERVIEW
+# KPI SECTION
 # ==================================================
 
-st.subheader("💼 Business Overview")
+st.subheader("Business Overview")
 
 col1, col2, col3, col4 = st.columns(4)
 
@@ -223,88 +153,70 @@ total_transactions = (
 
 col1.metric(
     "Total Revenue",
-    f"{total_revenue:,.2f}"
+    f"${total_revenue:,.0f}"
 )
 
 col2.metric(
-    "Total Customers",
+    "Customers",
     f"{total_customers:,}"
 )
 
 col3.metric(
-    "Total Products",
+    "Products",
     f"{total_products:,}"
 )
 
 col4.metric(
-    "Total Transactions",
+    "Transactions",
     f"{total_transactions:,}"
 )
 
 st.divider()
 
-
 # ==================================================
-# REVENUE TREND
+# MONTHLY TREND
 # ==================================================
 
 if date_col:
 
     st.subheader("📈 Revenue Trend")
 
-    trend_data = df.dropna(
-        subset=[date_col]
-    ).copy()
+    monthly = (
+        df.groupby(
+            df[date_col].dt.to_period("M")
+        )["Revenue"]
+        .sum()
+        .reset_index()
+    )
 
-    if not trend_data.empty:
+    monthly[date_col] = (
+        monthly[date_col]
+        .astype(str)
+    )
 
-        trend_data["Month"] = (
-            trend_data[date_col]
-            .dt.to_period("M")
-            .astype(str)
-        )
+    fig = px.line(
+        monthly,
+        x=date_col,
+        y="Revenue",
+        markers=True
+    )
 
-        monthly = (
-            trend_data.groupby("Month")["Revenue"]
-            .sum()
-            .reset_index()
-        )
-
-        fig = px.line(
-            monthly,
-            x="Month",
-            y="Revenue",
-            markers=True,
-            title="Monthly Revenue"
-        )
-
-        fig.update_layout(
-            xaxis_title="Month",
-            yaxis_title="Revenue",
-            hovermode="x unified"
-        )
-
-        st.plotly_chart(
-            fig,
-            use_container_width=True
-        )
-
-else:
-    st.info("Date column not available for revenue trend.")
-
+    st.plotly_chart(
+        fig,
+        use_container_width=True
+    )
 
 # ==================================================
-# TOP PRODUCTS AND CUSTOMERS
+# TOP PRODUCTS
 # ==================================================
 
 col1, col2 = st.columns(2)
-
 
 if product_col:
 
     with col1:
 
-        st.subheader("🏆 Top 10 Products")
+        st.subheader("🏆 Top Products")
 
         top_products = (
             df.groupby(product_col)["Revenue"]
@@ -318,12 +230,7 @@ if product_col:
             top_products,
             x="Revenue",
             y=product_col,
-            orientation="h",
-            title="Products by Revenue"
-        )
-
-        fig.update_layout(
-            yaxis={"categoryorder": "total ascending"}
+            orientation="h"
         )
 
         st.plotly_chart(
@@ -331,12 +238,15 @@ if product_col:
             use_container_width=True
         )
 
+# ==================================================
+# TOP CUSTOMERS
+# ==================================================
 
 if customer_col:
 
     with col2:
 
-        st.subheader("👑 Top 10 Customers")
+        st.subheader("👑 Top Customers")
 
         top_customers = (
             df.groupby(customer_col)["Revenue"]
@@ -349,15 +259,13 @@ if customer_col:
         fig = px.bar(
             top_customers,
             x=customer_col,
-            y="Revenue",
-            title="Customers by Revenue"
+            y="Revenue"
         )
 
         st.plotly_chart(
             fig,
             use_container_width=True
         )
-
 
 # ==================================================
 # COUNTRY ANALYSIS
@@ -378,15 +286,13 @@ if country_col:
     fig = px.bar(
         country_sales,
         x=country_col,
-        y="Revenue",
-        title="Top 15 Countries by Revenue"
+        y="Revenue"
     )
 
     st.plotly_chart(
         fig,
         use_container_width=True
     )
-
 
 # ==================================================
 # PRODUCT PERFORMANCE
@@ -398,13 +304,13 @@ if product_col:
 
     product_perf = (
         df.groupby(product_col)
-        .agg(
-            Total_Quantity=(qty_col, "sum"),
-            Total_Revenue=("Revenue", "sum")
-        )
+        .agg({
+            qty_col: "sum",
+            "Revenue": "sum"
+        })
         .reset_index()
         .sort_values(
-            "Total_Revenue",
+            "Revenue",
             ascending=False
         )
         .head(20)
@@ -412,10 +318,8 @@ if product_col:
 
     st.dataframe(
         product_perf,
-        use_container_width=True,
-        hide_index=True
+        use_container_width=True
     )
-
 
 # ==================================================
 # CUSTOMER ANALYSIS
@@ -427,25 +331,24 @@ if customer_col and bill_col:
 
     customer_df = (
         df.groupby(customer_col)
-        .agg(
-            TotalSpend=("Revenue", "sum"),
-            Orders=(bill_col, "nunique")
-        )
+        .agg({
+            "Revenue": "sum",
+            bill_col: "nunique"
+        })
         .reset_index()
     )
+
+    customer_df.columns = [
+        "CustomerID",
+        "TotalSpend",
+        "Orders"
+    ]
 
     fig = px.scatter(
         customer_df,
         x="Orders",
         y="TotalSpend",
-        size="TotalSpend",
-        hover_name=customer_col,
-        title="Customer Spending vs Number of Orders"
-    )
-
-    fig.update_layout(
-        xaxis_title="Number of Orders",
-        yaxis_title="Total Spending"
+        size="TotalSpend"
     )
 
     st.plotly_chart(
@@ -453,25 +356,13 @@ if customer_col and bill_col:
         use_container_width=True
     )
 
-    st.dataframe(
-        customer_df.sort_values(
-            "TotalSpend",
-            ascending=False
-        ).head(20),
-        use_container_width=True,
-        hide_index=True
-    )
-
-
 # ==================================================
-# CORRELATION ANALYSIS
+# CORRELATION
 # ==================================================
 
 st.subheader("🔥 Correlation Analysis")
 
-numeric_df = df.select_dtypes(
-    include=np.number
-)
+numeric_df = df.select_dtypes(include=np.number)
 
 if len(numeric_df.columns) > 1:
 
@@ -479,9 +370,7 @@ if len(numeric_df.columns) > 1:
 
     fig = px.imshow(
         corr,
-        text_auto=".2f",
-        aspect="auto",
-        title="Correlation Between Numeric Variables"
+        text_auto=True
     )
 
     st.plotly_chart(
@@ -489,77 +378,60 @@ if len(numeric_df.columns) > 1:
         use_container_width=True
     )
 
-else:
-    st.info("Not enough numeric columns for correlation analysis.")
-
-
 # ==================================================
-# QUANTITY AND REVENUE ANALYSIS
+# ROOT CAUSE ANALYSIS
 # ==================================================
 
-st.subheader("📊 Quantity vs Revenue Analysis")
+if qty_col and price_col:
 
-quantity_analysis = df.copy()
+    st.subheader("🎯 Revenue Driver Analysis")
 
-fig = px.scatter(
-    quantity_analysis,
-    x=qty_col,
-    y="Revenue",
-    title="Quantity vs Revenue",
-    opacity=0.5,
-    hover_data=[price_col]
-)
+    X = df[[qty_col, price_col]].fillna(0)
+    y = df["Revenue"]
 
-fig.update_layout(
-    xaxis_title="Quantity Sold",
-    yaxis_title="Revenue"
-)
+    model = RandomForestRegressor(
+        n_estimators=100,
+        random_state=42
+    )
 
-st.plotly_chart(
-    fig,
-    use_container_width=True
-)
+    model.fit(X, y)
 
+    importance = pd.DataFrame({
+        "Feature": X.columns,
+        "Importance": model.feature_importances_
+    })
+
+    fig = px.bar(
+        importance,
+        x="Importance",
+        y="Feature",
+        orientation="h"
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True
+    )
 
 # ==================================================
 # RAW DATA
 # ==================================================
 
-with st.expander("📋 View Dataset"):
-
-    st.write(
-        f"Total records: {len(df):,}"
-    )
-
+with st.expander("View Dataset"):
     st.dataframe(
         df.head(100),
         use_container_width=True
     )
 
-
 # ==================================================
-# DOWNLOAD DATASET
+# DOWNLOAD
 # ==================================================
 
-csv = df.to_csv(
-    index=False
-).encode("utf-8")
+csv = df.to_csv(index=False).encode("utf-8")
 
 st.download_button(
-    label="⬇️ Download Processed Dataset",
-    data=csv,
-    file_name="BasketIQ_Retail_Data.csv",
-    mime="text/csv"
-)
-
-
-# ==================================================
-# FOOTER
-# ==================================================
-
-st.divider()
-
-st.caption(
-    "BasketIQ | Customer Market Basket Analyzer | "
-    "Retail Analytics Dashboard"
+    "⬇ Download Dataset",
+    csv,
+    "retail_data.csv",
+    "text/csv"
 )
